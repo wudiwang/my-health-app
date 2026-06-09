@@ -1,0 +1,37 @@
+name: 币安买点扫描
+
+# 每 5 分钟自动运行一次；也可在 Actions 页面手动触发（Run workflow）做连通性测试。
+# 注意：GitHub 定时任务在高峰期可能被延迟数分钟，并非严格准点。
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+# 避免上一轮没跑完又被新一轮叠加
+concurrency:
+  group: crypto-signal
+  cancel-in-progress: false
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: 安装依赖
+        run: pip install -r crypto-signal/requirements.txt
+
+      - name: 运行扫描
+        working-directory: crypto-signal
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          # 如遇币安地域封锁(451)，可在仓库 Variables 里设置下面两项之一：
+          BINANCE_FAPI_BASE: ${{ vars.BINANCE_FAPI_BASE }}
+          HTTPS_PROXY: ${{ secrets.HTTPS_PROXY }}
+        run: python -m scanner.main
