@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>币安买点扫描 · 控制台</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+        body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            background-color: #0f172a;
+            -webkit-tap-highlight-color: transparent;
+        }
+        .card { background-color: #1e293b; border: 1px solid #334155; }
+        .spin { animation: spin 0.8s linear infinite; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    </style>
+</head>
+<body class="text-slate-200 min-h-screen">
+    <div class="max-w-md mx-auto px-4 py-6 pb-16">
+
+        <!-- 标题 -->
+        <header class="mb-5">
+            <h1 class="text-xl font-bold text-white">币安买点扫描 · 控制台</h1>
+            <p class="text-xs text-slate-400 mt-1">缠论分型 · 多级别共振选币系统（U 本位永续合约）</p>
+        </header>
+
+        <!-- 系统状态卡片 -->
+        <section class="card rounded-2xl p-4 mb-4">
+            <div class="flex items-center justify-between mb-3">
+                <h2 class="text-sm font-semibold text-white">系统状态</h2>
+                <button id="refreshStatusBtn" class="text-xs text-sky-400 hover:text-sky-300">刷新</button>
+            </div>
+            <div id="statusBody" class="text-sm text-slate-400">正在加载状态…</div>
+        </section>
+
+        <!-- CRON_SECRET 输入 -->
+        <section class="card rounded-2xl p-4 mb-4">
+            <h2 class="text-sm font-semibold text-white mb-1">扫描密钥（CRON_SECRET）</h2>
+            <p class="text-xs text-slate-500 mb-3">手动扫描需鉴权。此密钥即部署时设置的环境变量 <span class="mono text-slate-400">CRON_SECRET</span>，仅保存在本机浏览器。</p>
+            <div class="flex gap-2">
+                <input id="keyInput" type="password" placeholder="输入 CRON_SECRET"
+                    class="flex-1 bg-slate-900 border border-slate-600 rounded-lg px-3 py-2 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-sky-500">
+                <button id="saveKeyBtn" class="bg-sky-600 hover:bg-sky-500 text-white text-sm font-medium rounded-lg px-4">保存</button>
+            </div>
+            <p id="keyHint" class="text-xs mt-2 h-4"></p>
+        </section>
+
+        <!-- 手动扫描 -->
+        <section class="card rounded-2xl p-4 mb-4">
+            <h2 class="text-sm font-semibold text-white mb-3">手动扫描</h2>
+            <label class="flex items-center gap-2 text-xs text-slate-400 mb-3 select-none">
+                <input id="fullMarket" type="checkbox" class="accent-sky-500 w-4 h-4">
+                扫全市场（不限制数量，可能较慢/超时；默认仅扫前 80 个）
+            </label>
+            <button id="scanBtn" class="w-full bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-semibold rounded-lg py-2.5 flex items-center justify-center gap-2">
+                <span id="scanSpinner" class="hidden w-4 h-4 border-2 border-white/40 border-t-white rounded-full spin"></span>
+                <span id="scanBtnLabel">立即扫描（不推送）</span>
+            </button>
+            <div id="scanMeta" class="text-xs text-slate-500 mt-3 hidden"></div>
+        </section>
+
+        <!-- 扫描结果 -->
+        <section id="resultsSection" class="mb-4 hidden">
+            <h2 class="text-sm font-semibold text-white mb-2">命中买点 <span id="hitsCount" class="text-slate-400"></span></h2>
+            <div id="resultsBody" class="space-y-3"></div>
+        </section>
+
+        <!-- 策略说明 -->
+        <section class="card rounded-2xl p-4 mb-4">
+            <h2 class="text-sm font-semibold text-white mb-3">三级共振逻辑</h2>
+            <ol class="space-y-2 text-xs text-slate-400">
+                <li class="flex gap-2"><span class="text-sky-400 font-semibold">①</span><span><b class="text-slate-200">30m 较长下跌</b>：过去若干根 30 分钟 K 线累计跌幅达到阈值，进入潜在筑底区间。</span></li>
+                <li class="flex gap-2"><span class="text-sky-400 font-semibold">②</span><span><b class="text-slate-200">5m 底分型放量</b>：5 分钟级别出现底分型，且成交量显著放大，确认短线企稳。</span></li>
+                <li class="flex gap-2"><span class="text-sky-400 font-semibold">③</span><span><b class="text-slate-200">1m 底分型放量</b>：1 分钟级别同步出现放量底分型，给出更精细的入场触发。</span></li>
+            </ol>
+            <p class="text-xs text-amber-400/90 mt-4 border-t border-slate-700 pt-3">⚠️ 本系统仅输出技术信号，不构成任何投资建议。合约交易风险极高，请自行决策并控制仓位。</p>
+        </section>
+
+        <footer class="text-center text-xs text-slate-600">缠论分型多级别共振 · 部署于 Vercel</footer>
+    </div>
+
+    <script>
+        const KEY_STORAGE = 'cron_secret';
+
+        function $(id) { return document.getElementById(id); }
+        function esc(s) {
+            return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+        }
+
+        // ---------- 系统状态 ----------
+        async function loadStatus() {
+            const body = $('statusBody');
+            body.innerHTML = '<span class="text-slate-500">正在加载状态…</span>';
+            try {
+                const res = await fetch('/api/status', { cache: 'no-store' });
+                let data;
+                try { data = await res.json(); }
+                catch { throw new Error('接口返回非 JSON（状态码 ' + res.status + '）'); }
+
+                if (!data.ok) {
+                    body.innerHTML =
+                        '<div class="text-red-400 text-sm font-medium">状态异常</div>' +
+                        '<div class="text-xs text-red-300/80 mt-1 break-all">' + esc(data.error || '未知错误') + '</div>' +
+                        '<div class="text-xs text-slate-500 mt-2">可能是币安接口地域封锁（如美区被限）。建议在 Vercel 中将部署区域切换为新加坡 <span class="mono">sin1</span> 等可访问区域后重试。</div>';
+                    return;
+                }
+
+                const c = data.config || {};
+                const tgOk = data.telegram_configured;
+                const row = (label, val) =>
+                    '<div class="flex justify-between py-1 border-b border-slate-700/60 last:border-0">' +
+                    '<span class="text-slate-400">' + label + '</span>' +
+                    '<span class="text-slate-100 font-medium text-right">' + val + '</span></div>';
+
+                body.innerHTML =
+                    '<div class="text-sm">' +
+                    row('监控合约数量', '<span class="mono">' + (data.symbols_count ?? '—') + '</span>') +
+                    row('运行区域', '<span class="mono">' + esc(data.region || '—') + '</span>') +
+                    row('Telegram 推送', tgOk
+                        ? '<span class="text-emerald-400">✔ 已配置</span>'
+                        : '<span class="text-red-400">✘ 未配置</span>') +
+                    row('30m 跌幅阈值', ((c.m30_decline_min ?? 0) * 100).toFixed(1) + '%') +
+                    row('30m 回看根数', '<span class="mono">' + (c.m30_lookback ?? '—') + '</span>') +
+                    row('放量倍数', '<span class="mono">' + (c.vol_factor ?? '—') + '×</span>') +
+                    row('要求 5m 底分型', c.require_m5 ? '<span class="text-emerald-400">是</span>' : '<span class="text-slate-400">否</span>') +
+                    row('要求 1m 底分型', c.require_m1 ? '<span class="text-emerald-400">是</span>' : '<span class="text-slate-400">否</span>') +
+                    '</div>';
+            } catch (e) {
+                body.innerHTML =
+                    '<div class="text-red-400 text-sm font-medium">无法连接状态接口</div>' +
+                    '<div class="text-xs text-red-300/80 mt-1 break-all">' + esc(e.message) + '</div>' +
+                    '<div class="text-xs text-slate-500 mt-2">请检查接口是否已部署，或稍后重试。</div>';
+            }
+        }
+
+        // ---------- 密钥管理 ----------
+        function initKey() {
+            const saved = localStorage.getItem(KEY_STORAGE);
+            if (saved) $('keyInput').value = saved;
+        }
+        $('saveKeyBtn').addEventListener('click', () => {
+            const v = $('keyInput').value.trim();
+            const hint = $('keyHint');
+            if (!v) {
+                localStorage.removeItem(KEY_STORAGE);
+                hint.textContent = '已清除密钥';
+                hint.className = 'text-xs mt-2 h-4 text-slate-500';
+                return;
+            }
+            localStorage.setItem(KEY_STORAGE, v);
+            hint.textContent = '✔ 已保存到本机';
+            hint.className = 'text-xs mt-2 h-4 text-emerald-400';
+            setTimeout(() => { hint.textContent = ''; }, 2500);
+        });
+
+        // ---------- 手动扫描 ----------
+        function tvLink(symbol) {
+            return 'https://www.tradingview.com/chart/?symbol=BINANCE:' + encodeURIComponent(symbol) + '.P';
+        }
+        function fmtPrice(p) {
+            if (p == null || isNaN(p)) return '—';
+            const n = Number(p);
+            return n >= 1 ? n.toLocaleString('en-US', { maximumFractionDigits: 4 }) : n.toPrecision(4);
+        }
+        function badge(ok, label) {
+            return ok
+                ? '<span class="text-emerald-400 bg-emerald-500/10 rounded px-1.5 py-0.5">' + label + ' ✔</span>'
+                : '<span class="text-slate-500 bg-slate-700/40 rounded px-1.5 py-0.5">' + label + ' ✘</span>';
+        }
+
+        function renderHits(hits) {
+            const section = $('resultsSection');
+            const bodyEl = $('resultsBody');
+            section.classList.remove('hidden');
+            $('hitsCount').textContent = '(' + hits.length + ')';
+
+            if (!hits.length) {
+                bodyEl.innerHTML = '<div class="card rounded-xl p-4 text-center text-sm text-slate-400">本次无符合买点的币</div>';
+                return;
+            }
+            bodyEl.innerHTML = hits.map(h => {
+                const decline = h.decline_pct != null ? (Number(h.decline_pct) * 100).toFixed(2) + '%' : '—';
+                return '<div class="card rounded-xl p-3">' +
+                    '<div class="flex items-center justify-between">' +
+                        '<div class="font-semibold text-white mono">' + esc(h.symbol) + '</div>' +
+                        '<a href="' + tvLink(h.symbol) + '" target="_blank" rel="noopener" class="text-xs text-sky-400 hover:text-sky-300">TradingView ↗</a>' +
+                    '</div>' +
+                    '<div class="flex flex-wrap items-center gap-x-4 gap-y-1 mt-2 text-xs text-slate-300">' +
+                        '<span>现价 <span class="mono text-slate-100">' + fmtPrice(h.price) + '</span></span>' +
+                        '<span>30m 跌幅 <span class="mono text-red-400">' + decline + '</span></span>' +
+                    '</div>' +
+                    '<div class="flex gap-2 mt-2 text-xs">' +
+                        badge(h.m5_hit, '5m 底分型') +
+                        badge(h.m1_hit, '1m 底分型') +
+                    '</div>' +
+                    ((h.m30_high != null || h.m30_low != null)
+                        ? '<div class="text-[11px] text-slate-500 mt-2 mono">30m 高 ' + fmtPrice(h.m30_high) + ' · 低 ' + fmtPrice(h.m30_low) + '</div>'
+                        : '') +
+                '</div>';
+            }).join('');
+        }
+
+        function setScanning(on) {
+            $('scanBtn').disabled = on;
+            $('scanSpinner').classList.toggle('hidden', !on);
+            $('scanBtnLabel').textContent = on ? '扫描中…' : '立即扫描（不推送）';
+        }
+
+        async function runScan() {
+            const key = (localStorage.getItem(KEY_STORAGE) || '').trim();
+            const meta = $('scanMeta');
+            meta.classList.remove('hidden');
+
+            if (!key) {
+                meta.innerHTML = '<span class="text-amber-400">请先在上方保存 CRON_SECRET 再扫描。</span>';
+                return;
+            }
+
+            let url = '/api/scan?key=' + encodeURIComponent(key) + '&dry=1';
+            if (!$('fullMarket').checked) url += '&limit=80';
+
+            setScanning(true);
+            meta.innerHTML = '<span class="text-slate-500">正在扫描，请稍候（全市场可能耗时较长）…</span>';
+            try {
+                const res = await fetch(url, { cache: 'no-store' });
+                if (res.status === 401 || res.status === 403) {
+                    meta.innerHTML = '<span class="text-red-400">鉴权失败（' + res.status + '）：CRON_SECRET 不正确，请检查后重新保存。</span>';
+                    return;
+                }
+                let data;
+                try { data = await res.json(); }
+                catch { throw new Error('接口返回非 JSON（状态码 ' + res.status + '），可能是函数超时或出错。'); }
+
+                if (!data.ok) {
+                    meta.innerHTML = '<span class="text-red-400">扫描失败：' + esc(data.error || '未知错误') + '</span>';
+                    return;
+                }
+                meta.innerHTML =
+                    '已扫描 <span class="text-slate-300 mono">' + (data.scanned ?? '—') + '</span> 个 · ' +
+                    '错误 <span class="text-slate-300 mono">' + (data.errors ?? 0) + '</span> · ' +
+                    '耗时 <span class="text-slate-300 mono">' + (data.duration_sec ?? '—') + 's</span>';
+                renderHits(Array.isArray(data.hits) ? data.hits : []);
+            } catch (e) {
+                meta.innerHTML = '<span class="text-red-400">请求出错：' + esc(e.message) + '</span>';
+            } finally {
+                setScanning(false);
+            }
+        }
+
+        $('scanBtn').addEventListener('click', runScan);
+        $('refreshStatusBtn').addEventListener('click', loadStatus);
+
+        // 初始化
+        initKey();
+        loadStatus();
+    </script>
+</body>
+</html>

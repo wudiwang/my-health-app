@@ -1,0 +1,12 @@
+# Python 缓存
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# 版本控制 / CI
+.git
+.github
+
+# 无关项目：根目录的健康类 App 页面，避免与本项目混淆部署
+index.html
